@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resizable Panels Demo — Chapter 2</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    .container {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      gap: 4px;
+      background: #e0e0e0;
+    }
+
+    .panel {
+      flex-grow: 0;
+      flex-shrink: 0;
+      overflow: auto;
+      background: #fff;
+      padding: 16px;
+    }
+
+    .panel-left {
+      flex-basis: 50%;
+    }
+
+    .panel-right {
+      flex-basis: 50%;
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="container">
+    <div class="panel panel-left" id="panelLeft">
+      <h2>Left Panel</h2>
+      <p>這是左側 panel。把滑鼠移到兩個 panel 的交界處（中間的灰色縫隙），按住拖曳即可調整寬度。</p>
+    </div>
+    <div class="panel panel-right" id="panelRight">
+      <h2>Right Panel</h2>
+      <p>這是右側 panel。</p>
+    </div>
+  </div>
+
+  <script>
+    // ---- 設定 ----
+
+    const MIN_LEFT = 20;
+    const MAX_LEFT = 80;
+    const MIN_RIGHT = 20;
+    const MAX_RIGHT = 80;
+
+    // 交界處的命中判定範圍（px）
+    const HIT_REGION_SIZE = 8;
+
+    // ---- 狀態 ----
+
+    let isDragging = false;
+    let startX = 0;
+    let startLeft = 50;
+
+    // ---- DOM 參照 ----
+
+    const container = document.getElementById("container");
+    const panelLeft = document.getElementById("panelLeft");
+    const panelRight = document.getElementById("panelRight");
+
+    // ---- 工具函式 ----
+
+    // 計算可用寬度（所有 panel 的寬度加總，不含 gap）
+    function getAvailableWidth() {
+      return panelLeft.offsetWidth + panelRight.offsetWidth;
+    }
+
+    // 取得兩個 panel 交界處的 X 座標
+    function getBoundaryX() {
+      const leftRect = panelLeft.getBoundingClientRect();
+      return leftRect.right;
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    // ---- 事件處理 ----
+
+    // pointerdown：判斷是否點在交界處，記住起始狀態
+    function onPointerDown(event) {
+      if (event.button !== 0) return;
+
+      const boundaryX = getBoundaryX();
+      const distance = Math.abs(event.clientX - boundaryX);
+      if (distance > HIT_REGION_SIZE) return;
+
+      isDragging = true;
+      startX = event.clientX;
+      startLeft = parseFloat(panelLeft.style.flexBasis) || 50;
+
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+    }
+
+    // pointermove：換算 px → %，套用雙向約束，更新畫面
+    function onPointerMove(event) {
+      if (!isDragging) return;
+
+      const availableWidth = getAvailableWidth();
+      const deltaPx = event.clientX - startX;
+      const deltaPct = (deltaPx / availableWidth) * 100;
+
+      // 雙向 clamp
+      let newLeft = clamp(startLeft + deltaPct, MIN_LEFT, MAX_LEFT);
+      let newRight = 100 - newLeft;
+      newRight = clamp(newRight, MIN_RIGHT, MAX_RIGHT);
+      newLeft = 100 - newRight;
+
+      panelLeft.style.flexBasis = newLeft + "%";
+      panelRight.style.flexBasis = newRight + "%";
+    }
+
+    // pointerup：清除狀態，還原樣式
+    function onPointerUp(event) {
+      if (!isDragging) return;
+
+      isDragging = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    }
+
+    // ---- 綁定事件到 document ----
+
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+  </script>
+</body>
+</html>

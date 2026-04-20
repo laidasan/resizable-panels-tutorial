@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resizable Panels Demo — OOP</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    .container {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      gap: 4px;
+      background: #e0e0e0;
+    }
+
+    .panel {
+      flex-grow: 0;
+      flex-shrink: 0;
+      overflow: auto;
+      background: #fff;
+      padding: 16px;
+      touch-action: pan-y;
+    }
+
+    .panel-left {
+      flex-basis: 50%;
+    }
+
+    .panel-right {
+      flex-basis: 50%;
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="container">
+    <div class="panel panel-left" id="panelLeft">
+      <h2>Left Panel</h2>
+      <p>左側 panel，最小寬度 240px，最大寬度 80%。</p>
+      <p>試著縮小瀏覽器視窗，觀察 layout 如何自動修正。</p>
+    </div>
+    <div class="panel panel-right" id="panelRight">
+      <h2>Right Panel</h2>
+      <p>右側 panel，最小寬度 200px，最大寬度 80%。</p>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    // Panel
+    // ============================================================
+
+    class Panel {
+      constructor({ element, min = "0%", max = "100%" }) {
+        this.element = element;
+        this.rawMin = min;
+        this.rawMax = max;
+
+        this.derivedMin = 0;
+        this.derivedMax = 100;
+      }
+
+      getWidth() {
+        return parseFloat(this.element.style.flexBasis) || 50;
+      }
+
+      setWidth(pct) {
+        this.element.style.flexBasis = pct + "%";
+      }
+
+      recalcConstraints(availableWidth) {
+        this.derivedMin = Panel.toPercent(Panel.parseSizeValue(this.rawMin), availableWidth);
+        this.derivedMax = Panel.toPercent(Panel.parseSizeValue(this.rawMax), availableWidth);
+      }
+
+      static parseSizeValue(str) {
+        const match = str.match(/^([\d.]+)(px|%)$/);
+        if (!match) throw new Error("Invalid size value: " + str);
+        return { value: parseFloat(match[1]), unit: match[2] };
+      }
+
+      static toPercent(parsed, availableWidth) {
+        if (parsed.unit === "%") return parsed.value;
+        if (parsed.unit === "px") return (parsed.value / availableWidth) * 100;
+      }
+    }
+
+    // ============================================================
+    // Group
+    // ============================================================
+
+    class Group {
+      constructor({ container, panels, hitRegionSize = 8 }) {
+        this.container = container;
+        this.leftPanel = panels[0];
+        this.rightPanel = panels[1];
+        this.hitRegionSize = hitRegionSize;
+
+        this.isDragging = false;
+        this.startX = 0;
+        this.startLeft = 0;
+
+        this._bindEvents();
+        this._observeResize();
+      }
+
+      // ---- 約束與 Layout ----
+
+      getAvailableWidth() {
+        return this.leftPanel.element.offsetWidth + this.rightPanel.element.offsetWidth;
+      }
+
+      getBoundaryX() {
+        return this.leftPanel.element.getBoundingClientRect().right;
+      }
+
+      recalcConstraints() {
+        const availableWidth = this.getAvailableWidth();
+        this.leftPanel.recalcConstraints(availableWidth);
+        this.rightPanel.recalcConstraints(availableWidth);
+      }
+
+      applyConstraints(leftPct) {
+        let newLeft = clamp(leftPct, this.leftPanel.derivedMin, this.leftPanel.derivedMax);
+        let newRight = 100 - newLeft;
+        newRight = clamp(newRight, this.rightPanel.derivedMin, this.rightPanel.derivedMax);
+        newLeft = 100 - newRight;
+        return { left: newLeft, right: newRight };
+      }
+
+      updateLayout(leftPct) {
+        const result = this.applyConstraints(leftPct);
+        this.leftPanel.setWidth(result.left);
+        this.rightPanel.setWidth(result.right);
+      }
+
+      // ---- 命中判定 ----
+
+      isHit(clientX) {
+        const boundaryX = this.getBoundaryX();
+        return Math.abs(clientX - boundaryX) <= this.hitRegionSize;
+      }
+
+      // ---- 事件處理 ----
+
+      onPointerDown(event) {
+        if (event.button !== 0) return;
+        if (!this.isHit(event.clientX)) return;
+
+        this.isDragging = true;
+        this.startX = event.clientX;
+        this.startLeft = this.leftPanel.getWidth();
+
+        document.body.style.cursor = "col-resize";
+        document.body.style.userSelect = "none";
+      }
+
+      onPointerMove(event) {
+        if (!this.isDragging) {
+          document.body.style.cursor = this.isHit(event.clientX) ? "col-resize" : "";
+          return;
+        }
+
+        const availableWidth = this.getAvailableWidth();
+        const deltaPx = event.clientX - this.startX;
+        const deltaPct = (deltaPx / availableWidth) * 100;
+
+        this.updateLayout(this.startLeft + deltaPct);
+      }
+
+      onPointerUp() {
+        if (!this.isDragging) return;
+
+        this.isDragging = false;
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+      }
+
+      // ---- 初始化 ----
+
+      _bindEvents() {
+        document.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+        document.addEventListener("pointermove", (e) => this.onPointerMove(e));
+        document.addEventListener("pointerup", (e) => this.onPointerUp(e));
+      }
+
+      _observeResize() {
+        const observer = new ResizeObserver(() => {
+          this.recalcConstraints();
+          this.updateLayout(this.leftPanel.getWidth());
+        });
+        observer.observe(this.container);
+      }
+    }
+
+    // ============================================================
+    // 工具函式
+    // ============================================================
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    // ============================================================
+    // 初始化
+    // ============================================================
+
+    const group = new Group({
+      container: document.getElementById("container"),
+      panels: [
+        new Panel({
+          element: document.getElementById("panelLeft"),
+          min: "240px",
+          max: "80%"
+        }),
+        new Panel({
+          element: document.getElementById("panelRight"),
+          min: "200px",
+          max: "80%"
+        })
+      ]
+    });
+  </script>
+</body>
+</html>
